@@ -1,8 +1,8 @@
 
-
 import subprocess
 import sys
 from pathlib import Path
+
 from vcdreviewer.parser import read_vcd
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -12,8 +12,11 @@ SAMPLE = str(ROOT / "examples" / "sample.vcd")
 
 def run(*args):
     """Run vcd-reviewer.py with the given options and return the result."""
-    return subprocess.run([sys.executable, SCRIPT, *args],
-                          capture_output=True, text=True)
+    return subprocess.run(
+        [sys.executable, SCRIPT, *args],
+        capture_output=True,
+        text=True,
+    )
 
 
 def test_version_option_prints_a_version():
@@ -33,6 +36,7 @@ def test_sample_file_produces_a_report():
     assert result.returncode == 0
     assert "Summary:" in result.stdout
     assert "tb.clk" in result.stdout
+
 
 def test_long_signal_name_keeps_columns_aligned(tmp_path):
     long_name = "internal_clock_signal_with_a_very_long_name"
@@ -66,6 +70,7 @@ $enddefinitions $end
 
     width_position = header.index("Width")
     assert signal_line[width_position:].lstrip().startswith("1")
+
 
 def test_parser_handles_comments_timescale_and_bus_width(tmp_path):
     vcd_content = """$comment This is a test file $end
@@ -131,6 +136,7 @@ $enddefinitions $end
     assert "changes" not in signals["!"]
     assert len(stats) == 9
 
+
 def test_streaming_metrics_are_calculated_correctly(tmp_path):
     vcd_content = """$timescale 1ns $end
 $scope module tb $end
@@ -162,5 +168,52 @@ x"
     assert clock_stats["toggle_count"] == 4
     assert clock_stats["rising_edge_count"] == 3
     assert clock_stats["glitch_count"] == 2
-
     assert unknown_stats["all_unknown"] is True
+
+
+def test_picosecond_timescale_reports_correct_clock_frequency(tmp_path):
+    vcd_file = tmp_path / "ps-clock.vcd"
+    vcd_file.write_text("""$timescale 1ps $end
+$scope module tb $end
+$var wire 1 ! clk $end
+$upscope $end
+$enddefinitions $end
+#0
+1!
+#5
+0!
+#10
+1!
+#15
+0!
+#20
+1!
+""")
+
+    result = run("-l", str(vcd_file))
+    assert result.returncode == 0
+    assert "100 GHz" in result.stdout
+
+
+def test_spaced_picosecond_timescale_reports_correct_clock_frequency(tmp_path):
+    vcd_file = tmp_path / "10ps-clock.vcd"
+    vcd_file.write_text("""$timescale 10 ps $end
+$scope module tb $end
+$var wire 1 ! clk $end
+$upscope $end
+$enddefinitions $end
+#0
+1!
+#5
+0!
+#10
+1!
+#15
+0!
+#20
+1!
+""")
+
+    result = run("-l", str(vcd_file))
+    assert result.returncode == 0
+    assert "10 GHz" in result.stdout

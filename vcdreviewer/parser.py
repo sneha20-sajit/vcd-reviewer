@@ -4,7 +4,14 @@
 from vcdreviewer.checks import new_signal_stats, update_signal_stats
 
 # How many seconds one VCD time unit is worth.
-UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15,}
+UNITS = {
+    "s": 1.0,
+    "ms": 1e-3,
+    "us": 1e-6,
+    "ns": 1e-9,
+    "ps": 1e-12,
+    "fs": 1e-15,
+}
 
 
 def get_timescale(text):
@@ -108,6 +115,17 @@ def read_vcd(path, glitch_limit=0):
                             glitch_limit,
                         )
 
+                elif word[0] in "rR":
+                    code = next(words, None)
+                    if code in signals:
+                        value = word[1:].lower()
+                        update_signal_stats(
+                            signals[code]["stats"],
+                            now,
+                            value,
+                            glitch_limit,
+                        )
+
                 elif word[0] in "01xXzZ":
                     code = word[1:]
                     if code in signals:
@@ -123,8 +141,11 @@ def read_vcd(path, glitch_limit=0):
                         )
 
                 elif word in (
-                    "$dumpvars", "$dumpall",
-                    "$dumpon", "$dumpoff", "$end"
+                    "$dumpvars",
+                    "$dumpall",
+                    "$dumpon",
+                    "$dumpoff",
+                    "$end",
                 ):
                     continue
 
