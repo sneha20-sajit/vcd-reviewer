@@ -166,7 +166,7 @@ x"
     unknown_stats = signals['"']["stats"]
 
     assert clock_stats["toggle_count"] == 4
-    assert clock_stats["rising_edge_count"] == 3
+    assert clock_stats["rising_edge_count"] == 2
     assert clock_stats["glitch_count"] == 2
     assert unknown_stats["all_unknown"] is True
 

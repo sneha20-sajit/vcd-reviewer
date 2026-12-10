@@ -78,12 +78,6 @@ def update_signal_stats(stats, time, value, glitch_limit=0):
     if not stats["has_changes"]:
         stats["has_changes"] = True
         stats["toggle_count"] = 1
-
-        # Preserve the existing report's first-edge convention.
-        stats["rising_edge_count"] = 1
-        stats["first_rising_edge"] = time
-        stats["last_rising_edge"] = time
-
         stats["all_unknown"] = all(ch in "xz" for ch in value)
 
     else:
@@ -91,6 +85,9 @@ def update_signal_stats(stats, time, value, glitch_limit=0):
             stats["toggle_count"] += 1
 
         if previous == "0" and value == "1":
+            if stats["rising_edge_count"] == 0:
+                stats["first_rising_edge"] = time
+
             stats["rising_edge_count"] += 1
             stats["last_rising_edge"] = time
 
