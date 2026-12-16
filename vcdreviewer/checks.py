@@ -50,6 +50,6 @@ def count_glitches(changes, limit):
     glitches = 0
     for n in range(1, len(changes)):
         length = changes[n][0] - changes[n - 1][0]
-        if 0 < length <= limit:
+        if 0 < length < limit:
             glitches += 1
     return glitches
