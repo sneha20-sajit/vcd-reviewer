@@ -18,6 +18,19 @@ def build_parser():
                         help="clock signal name (default: clk or clock)")
     parser.add_argument("-g", "--glitch", type=int, default=0, metavar="N",
                         help="flag pulses shorter than N time units")
+    parser.add_argument(
+        "--period",
+        type=float,
+        default=None,
+        help="Expected clock period in VCD time units.",
+    )
+
+    parser.add_argument(
+        "--tolerance",
+        type=float,
+        default=0,
+        help="Allowed clock period deviation in VCD time units.",
+    )
     parser.add_argument("-f", "--format", choices=["text", "json", "csv"],
                         default="text",
                         help="report output format (default: text)")
@@ -36,6 +49,12 @@ def build_parser():
 
 def main():
     args = build_parser().parse_args()
+    if args.period is not None and args.period <= 0:
+        raise SystemExit("Error: --period must be greater than 0.")
+    if args.tolerance < 0:
+        raise SystemExit("Error: --tolerance cannot be negative.")
+    if args.period is None and args.tolerance != 0:
+        raise SystemExit("Error: --tolerance requires --period.")
     errors = 0
 
     def diagnostic(item):
@@ -45,8 +64,12 @@ def main():
 
     try:
         signals, timescale, end_time = read_vcd(
-            args.load, glitch_limit=args.glitch, mode=args.mode,
+            args.load,
+            glitch_limit=args.glitch,
+            mode=args.mode,
             on_diagnostic=diagnostic,
+            period=args.period,
+            tolerance=args.tolerance,
         )
     except OSError as error:
         sys.exit(f"vcdreviewer: cannot read file: {error}")
@@ -59,8 +82,16 @@ def main():
         sys.exit(2)
 
     if args.format == "text" and not args.output and not errors:
-        print_report(args.load, signals, timescale, end_time,
-                     clock_name=args.clock, glitch_limit=args.glitch)
+        print_report(
+            args.load,
+            signals,
+            timescale,
+            end_time,
+            clock_name=args.clock,
+            glitch_limit=args.glitch,
+            period=args.period,
+            tolerance=args.tolerance,
+        )
         return
 
     rendered = format_report(
@@ -70,6 +101,8 @@ def main():
         end_time,
         clock_name=args.clock,
         glitch_limit=args.glitch,
+        period=args.period,
+        tolerance=args.tolerance,
         fmt=args.format,
     )
 
