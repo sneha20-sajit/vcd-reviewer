@@ -4,18 +4,7 @@ import csv
 import io
 import json
 
-
-def find_clock(signals, wanted):
-    """Find the clock: the signal called `wanted`, or one named clk/clock."""
-    for sig in signals.values():
-        if sig["width"] != 1:
-            continue
-        short_name = sig["name"].split(".")[-1].lower()
-        if wanted and short_name == wanted.lower():
-            return sig
-        if not wanted and short_name in ("clk", "clock"):
-            return sig
-    return None
+from vcdreviewer.checks import find_clock
 
 
 def format_freq(hz):
@@ -29,6 +18,13 @@ def format_freq(hz):
     return f"{hz:g} Hz"
 
 
+TIMING_LABELS = {
+    "setup": "setup violation(s)",
+    "bus_skew": "bus skew event(s)",
+    "transient_xz": "transient X/Z excursion(s)",
+}
+
+
 def build_report(
     path,
     signals,
@@ -38,9 +34,16 @@ def build_report(
     glitch_limit=0,
     period=None,
     tolerance=0,
+    timing=None,
 ):
     """Collect waveform metrics and warnings into a format-agnostic dictionary."""
-    clock = find_clock(signals, clock_name)
+    clock = find_clock(signals, timing.clock if timing and timing.clock else clock_name)
+    window = {}
+    if timing:
+        stop = min(end_time, timing.end) if timing.end is not None else end_time
+        window = {"window_start": timing.start, "window_end": stop,
+                  "setup": timing.setup, "bus_skew": timing.bus_skew}
+        end_time = stop - timing.start
     total_changes = 0
     warnings = 0
     signal_rows = []
@@ -114,6 +117,14 @@ def build_report(
                     }
                 )
 
+        events = stats.get("timing", {})
+        for kind, details in events.items():
+            message = (f"{details['count']} {TIMING_LABELS[kind]} "
+                       f"(first at {details['first']})")
+            notes.append("WARNING: " + message)
+            sig_warnings.append(message)
+            warnings += details["count"]
+
         if sig_warnings:
             status = "; ".join(sig_warnings)
         elif is_clock:
@@ -133,6 +144,7 @@ def build_report(
                 "warnings": sig_warnings,
                 "notes": notes,
                 "status": status,
+                **({"timing": events} if events or timing else {}),
             }
         )
     return {
@@ -140,6 +152,7 @@ def build_report(
             "file": str(path),
             "timescale": timescale,
             "duration": end_time,
+            **window,
             "clock_signal": clock["name"] if clock else None,
             "glitch_limit": glitch_limit,
             "signal_count": len(signals),
@@ -164,6 +177,8 @@ def format_text_report(report):
         "",
         f"{'Signal':<{signal_width}}{'Width':<7}{'Toggles':<9}Notes",
     ]
+    if "window_start" in meta:
+        lines.insert(1, f"Window: [{meta['window_start']}, {meta['window_end']}] ticks")
     for sig in signals:
         lines.append(
             f"{sig['name']:<{signal_width}}"
@@ -235,20 +250,60 @@ def format_csv_report(report):
             "first_short_cycle",
             "first_long_cycle",
         ])
+
+    meta = report["metadata"]
+    window = "window_start" in meta
+    if window:
+        fieldnames.extend([
+            "window_start", "window_end",
+            "rising_edges", "frequency_hz"
+        ])
+
+    kinds = [
+        kind for kind in ("setup", "bus_skew")
+        if meta.get(kind) is not None
+    ]
+    if (window and meta["glitch_limit"]) or any(
+        "transient_xz" in row.get("timing", {})
+        for row in report["signals"]
+    ):
+        kinds.append("transient_xz")
+
+    for kind in kinds:
+        fieldnames.extend([kind + "_count", kind + "_first"])
+
     writer = csv.DictWriter(
         buffer,
         fieldnames=fieldnames,
         lineterminator="\n",
     )
     writer.writeheader()
+
     for sig in report["signals"]:
+        extra = {}
+        if window:
+            clock = sig["clock"] or {}
+            extra.update(
+                window_start=meta["window_start"],
+                window_end=meta["window_end"],
+                rising_edges=clock.get("rising_edges"),
+                frequency_hz=clock.get("frequency_hz"),
+            )
+
+        for kind in kinds:
+            event = sig.get("timing", {}).get(kind, {})
+            extra[kind + "_count"] = event.get("count", 0)
+            extra[kind + "_first"] = event.get("first")
+
         row = {
+            **extra,
             "signal": sig["name"],
             "width": sig["width"],
             "toggles": sig["toggles"],
             "glitch": sig["glitches"],
             "status": sig["status"],
         }
+
         clock = sig["clock"]
         if cycle_detection and clock is not None and "complete_cycles" in clock:
             row.update({
@@ -261,7 +316,9 @@ def format_csv_report(report):
                 "first_short_cycle": clock["first_short_cycle"],
                 "first_long_cycle": clock["first_long_cycle"],
             })
+
         writer.writerow(row)
+
     return buffer.getvalue()
 
 
@@ -275,6 +332,7 @@ def format_report(
     period=None,
     tolerance=0,
     fmt="text",
+    timing=None,
 ):
     """Build and serialize a report in 'text', 'json', or 'csv' format."""
     report = build_report(
@@ -286,7 +344,9 @@ def format_report(
         glitch_limit=glitch_limit,
         period=period,
         tolerance=tolerance,
+        timing=timing,
     )
+
     if fmt == "json":
         return format_json_report(report)
     if fmt == "csv":
@@ -305,6 +365,7 @@ def print_report(
     glitch_limit=0,
     period=None,
     tolerance=0,
+    timing=None,
 ):
     """Print one line per signal, then a summary line."""
     print(
@@ -318,5 +379,6 @@ def print_report(
             period=period,
             tolerance=tolerance,
             fmt="text",
+            timing=timing,
         )
     )

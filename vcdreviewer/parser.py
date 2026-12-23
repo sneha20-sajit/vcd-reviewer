@@ -6,6 +6,7 @@ import re
 import warnings
 
 from vcdreviewer.checks import new_signal_stats, update_signal_stats
+from vcdreviewer.timing import TimingAnalyzer, TimingOptions
 
 UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9,
          "ps": 1e-12, "fs": 1e-15}
@@ -128,6 +129,7 @@ class _Parser:
         self.glitch_limit = glitch_limit
         self.period = period
         self.tolerance = tolerance
+        self.timing = None
         self.signals = {}
         self.types = {}
         self.scope = []
@@ -267,6 +269,8 @@ class _Parser:
                 tolerance=self.tolerance,
             ),
         }
+        if kind in REAL_TYPES:
+            self.signals[code]["real"] = True
         self.types[code] = kind
 
     def timestamp(self, token):
@@ -314,7 +318,11 @@ class _Parser:
             return
         else:
             value = fix_width(value, sig["width"])
-        if self.time_valid:
+        if not self.time_valid:
+            return
+        if self.timing:
+            self.timing.update(code, sig, self.now, value, real)
+        else:
             update_signal_stats(sig["stats"], self.now, value, self.glitch_limit)
 
     def body(self):
@@ -353,6 +361,7 @@ def read_vcd(
     on_diagnostic=None,
     period=None,
     tolerance=0,
+    timing=None,
 ):
     """Return (signals, timescale, end_time), preserving the upstream API.
 
@@ -375,5 +384,9 @@ def read_vcd(
             tolerance,
         )
         parser.header()
+        if timing is not None or glitch_limit > 0:
+            parser.timing = TimingAnalyzer(parser.signals, timing or TimingOptions(), glitch_limit)
         parser.body()
+        if parser.timing:
+            parser.timing.finish()
     return parser.signals, parser.timescale, parser.now
