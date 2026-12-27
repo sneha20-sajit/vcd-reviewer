@@ -102,6 +102,8 @@ def update_signal_stats(stats, time, value, glitch_limit=0):
     """Update signal statistics using one new value change."""
     previous = stats["previous_value"]
     previous_time = stats["previous_time"]
+    if "coverage" in stats:
+        stats["coverage"].observe(previous, value)
 
     if not stats["has_changes"]:
         stats["has_changes"] = True
@@ -166,6 +168,8 @@ def update_signal_stats(stats, time, value, glitch_limit=0):
 
         if any(ch not in "xz" for ch in value):
             stats["all_unknown"] = False
+        elif "expected_period" in stats:
+            stats["previous_rising_edge"] = None
 
     stats["previous_value"] = value
     stats["previous_time"] = time

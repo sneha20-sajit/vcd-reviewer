@@ -5,6 +5,7 @@ import io
 import json
 
 from vcdreviewer.checks import find_clock
+from vcdreviewer.coverage import totals
 
 
 def format_freq(hz):
@@ -35,6 +36,7 @@ def build_report(
     period=None,
     tolerance=0,
     timing=None,
+    toggle_coverage=False,
 ):
     """Collect waveform metrics and warnings into a format-agnostic dictionary."""
     clock = find_clock(signals, timing.clock if timing and timing.clock else clock_name)
@@ -45,6 +47,7 @@ def build_report(
                   "setup": timing.setup, "bus_skew": timing.bus_skew}
         end_time = stop - timing.start
     total_changes = 0
+    covered_bits = total_bits = 0
     warnings = 0
     signal_rows = []
     glitches_list = []
@@ -132,6 +135,12 @@ def build_report(
         else:
             status = "ok"
 
+        coverage = None
+        if "coverage" in stats:
+            coverage = stats["coverage"].summary()
+            covered_bits += coverage["covered_bits"]
+            total_bits += coverage["total_bits"]
+
         signal_rows.append(
             {
                 "name": sig["name"],
@@ -144,10 +153,12 @@ def build_report(
                 "warnings": sig_warnings,
                 "notes": notes,
                 "status": status,
+                **({"toggle_coverage": coverage} if coverage else {}),
                 **({"timing": events} if events or timing else {}),
             }
         )
-    return {
+
+    report = {
         "metadata": {
             "file": str(path),
             "timescale": timescale,
@@ -162,6 +173,21 @@ def build_report(
         "signals": signal_rows,
         "glitches": glitches_list,
     }
+    if toggle_coverage or total_bits:
+        report["toggle_coverage"] = totals(covered_bits, total_bits)
+    return report
+
+
+def coverage_text(coverage):
+    if not coverage["total_bits"]:
+        return "N/A (no digital bits)"
+    text = (f"{coverage['covered_bits']}/{coverage['total_bits']} bits covered "
+            f"({coverage['percent']:.6g}%)")
+    for key, label in (("missing_rise", "rise"), ("missing_fall", "fall"),
+                       ("missing_both", "both directions")):
+        if coverage.get(key):
+            text += f" · missing {label} on " + ", ".join(coverage[key])
+    return text
 
 
 
@@ -188,33 +214,44 @@ def format_text_report(report):
         )
         clock = sig["clock"]
         if clock and "complete_cycles" in clock:
-            lines.append(
-                f"{'':<{signal_width}}"
-                f"Cycles: {clock['complete_cycles']} complete, "
-                f"{clock['short_cycles']} short, "
-                f"{clock['normal_cycles']} normal, "
-                f"{clock['long_cycles']} long"
-            )
-            lines.append(
-                f"{'':<{signal_width}}"
-                f"Min period: {clock['min_cycle_period']} time units, "
-                f"Max period: {clock['max_cycle_period']} time units"
-            )
-            if clock["first_short_cycle"] is not None:
-                start, end, duration = clock["first_short_cycle"]
+            if clock["complete_cycles"] == 0:
                 lines.append(
                     f"{'':<{signal_width}}"
-                    f"First short cycle: {start}-{end} "
-                    f"({duration} time units)"
+                    "Insufficient data: no complete clock cycles detected"
                 )
-            if clock["first_long_cycle"] is not None:
-                start, end, duration = clock["first_long_cycle"]
+            else:
                 lines.append(
                     f"{'':<{signal_width}}"
-                    f"First long cycle: {start}-{end} "
-                    f"({duration} time units)"
+                    f"Cycles: {clock['complete_cycles']} complete, "
+                    f"{clock['short_cycles']} short, "
+                    f"{clock['normal_cycles']} normal, "
+                    f"{clock['long_cycles']} long"
                 )
+                lines.append(
+                    f"{'':<{signal_width}}"
+                    f"Min period: {clock['min_cycle_period']} time units, "
+                    f"Max period: {clock['max_cycle_period']} time units"
+                )
+                if clock["first_short_cycle"] is not None:
+                    start, end, duration = clock["first_short_cycle"]
+                    lines.append(
+                        f"{'':<{signal_width}}"
+                        f"First short cycle: {start}-{end} "
+                        f"({duration} time units)"
+                    )
+                if clock["first_long_cycle"] is not None:
+                    start, end, duration = clock["first_long_cycle"]
+                    lines.append(
+                        f"{'':<{signal_width}}"
+                        f"First long cycle: {start}-{end} "
+                        f"({duration} time units)"
+                    )
+
+        if "toggle_coverage" in sig:
+            lines.append("  " + coverage_text(sig["toggle_coverage"]))
     lines.append("")
+    if "toggle_coverage" in report:
+        lines.append("Toggle coverage: " + coverage_text(report["toggle_coverage"]))
     lines.append(
         f"Summary: {meta['signal_count']} signals, "
         f"{meta['total_changes']} value changes, "
@@ -271,6 +308,18 @@ def format_csv_report(report):
 
     for kind in kinds:
         fieldnames.extend([kind + "_count", kind + "_first"])
+    overall = report.get("toggle_coverage")
+    if overall:
+        fieldnames.extend([
+            "covered_bits",
+            "coverage_percent",
+            "missing_rise",
+            "missing_fall",
+            "missing_both",
+            "overall_covered_bits",
+            "overall_total_bits",
+            "overall_coverage_percent",
+        ])
 
     writer = csv.DictWriter(
         buffer,
@@ -294,6 +343,22 @@ def format_csv_report(report):
             event = sig.get("timing", {}).get(kind, {})
             extra[kind + "_count"] = event.get("count", 0)
             extra[kind + "_first"] = event.get("first")
+        if overall:
+            extra.update(
+                overall_covered_bits=overall["covered_bits"],
+                overall_total_bits=overall["total_bits"],
+                overall_coverage_percent=(
+                    overall["percent"] if overall["total_bits"] else "N/A"
+                ),
+            )
+            coverage = sig.get("toggle_coverage")
+            if coverage:
+                extra.update(
+                    covered_bits=coverage["covered_bits"],
+                    coverage_percent=coverage["percent"],
+                )
+                for key in ("missing_rise", "missing_fall", "missing_both"):
+                    extra[key] = " ".join(coverage[key])
 
         row = {
             **extra,
@@ -318,7 +383,6 @@ def format_csv_report(report):
             })
 
         writer.writerow(row)
-
     return buffer.getvalue()
 
 
@@ -346,7 +410,11 @@ def format_report(
         tolerance=tolerance,
         timing=timing,
     )
+    return render_report(report, fmt)
 
+
+def render_report(report, fmt):
+    """Serialize an already built report, including any optional metrics."""
     if fmt == "json":
         return format_json_report(report)
     if fmt == "csv":
