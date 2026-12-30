@@ -30,3 +30,32 @@ R26.5 !
     assert "changes" not in signals["!"]
 
     assert end_time == 10
+
+
+def test_aliased_signals_preserve_names_and_ranges(tmp_path):
+    vcd_content = """$timescale 1ns $end
+$scope module tb $end
+$var wire 8 ! data_bus [7:0] $end
+$var wire 8 ! data_alias [7:0] $end
+$var wire 1 " clk $end
+$upscope $end
+$enddefinitions $end
+#0
+b00000000 !
+0"
+#5
+b11111111 !
+1"
+"""
+
+    path = tmp_path / "aliased_signals.vcd"
+    path.write_text(vcd_content)
+
+    signals, _, _ = read_vcd(path)
+
+    assert len(signals) == 2
+    assert signals["!"]["name"] == "tb.data_bus"
+    assert signals["!"]["aliases"] == [
+        "tb.data_bus[7:0]",
+        "tb.data_alias[7:0]",
+    ]

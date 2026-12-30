@@ -246,3 +246,39 @@ def test_cli_writes_output_file_and_handles_oserror(tmp_path, monkeypatch, capsy
     with pytest.raises(SystemExit) as exc_info:
         main()
     assert "cannot write file" in str(exc_info.value)
+
+
+def test_json_report_includes_all_aliased_signal_names(tmp_path):
+    from vcdreviewer.parser import read_vcd
+
+    vcd_content = """$timescale 1ns $end
+$scope module tb $end
+$var wire 8 ! data_bus [7:0] $end
+$var wire 8 ! data_alias [7:0] $end
+$var wire 1 " clk $end
+$upscope $end
+$enddefinitions $end
+#0
+b00000000 !
+0"
+#5
+b11111111 !
+1"
+"""
+
+    path = tmp_path / "aliased_signals.vcd"
+    path.write_text(vcd_content)
+
+    signals, scale, end_time = read_vcd(path)
+    report = json.loads(
+        format_report(path, signals, scale, end_time, fmt="json")
+    )
+
+    names = [signal["name"] for signal in report["signals"]]
+
+    assert report["metadata"]["signal_count"] == 3
+    assert names == [
+        "tb.data_bus[7:0]",
+        "tb.data_alias[7:0]",
+        "tb.clk",
+    ]

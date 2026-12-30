@@ -80,7 +80,9 @@ $var real 1 r temperature $end""",
     assert report["toggle_coverage"] == {
         "covered_bits": 2, "total_bits": 8, "percent": 25,
     }
-    bus, scalar, idle, real = report["signals"]
+    bus, alias, scalar, idle, real = report["signals"]
+    assert alias["name"] == "alias"
+    assert alias["toggle_coverage"] == bus["toggle_coverage"]
     assert bus["toggle_coverage"]["missing_both"] == ["[2:1]"]
     assert scalar["toggle_coverage"]["percent"] == 100
     assert idle["toggle_coverage"]["missing_both"] == ["[3:0]"]

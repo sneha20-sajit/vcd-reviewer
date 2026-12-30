@@ -292,14 +292,21 @@ class _Parser:
                 self.error(fields[2], "conflicting_identifier",
                            "identifier redeclared with incompatible width or type",
                            fatal=True)
+        range_suffix = "".join(values[4:])
         name = ".".join(self.scope + [reference])
+        display_name = name + range_suffix
         names = self.signal_names.setdefault(code, [])
-        if name not in names:
-            names.append(name)
+        if display_name not in names:
+            names.append(display_name)
         if self.on_signal_decl:
             self.on_signal_decl(name, width, kind in REAL_TYPES)
+        if code in self.signals:
+            self.signals[code]["aliases"] = list(names)
+            return
+
         self.signals[code] = {
             "name": name,
+            "aliases": list(names),
             "width": width,
             "stats": new_signal_stats(
                 period=self.period,

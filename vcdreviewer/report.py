@@ -141,22 +141,23 @@ def build_report(
             covered_bits += coverage["covered_bits"]
             total_bits += coverage["total_bits"]
 
-        signal_rows.append(
-            {
-                "name": sig["name"],
-                "width": sig["width"],
-                "toggles": toggles,
-                "is_clock": is_clock,
-                "clock": clock_details,
-                "stuck_xz": stuck_xz,
-                "glitches": glitch_count,
-                "warnings": sig_warnings,
-                "notes": notes,
-                "status": status,
-                **({"toggle_coverage": coverage} if coverage else {}),
-                **({"timing": events} if events or timing else {}),
-            }
-        )
+        for alias_name in sig.get("aliases", [sig["name"]]):
+            signal_rows.append(
+                {
+                    "name": alias_name,
+                    "width": sig["width"],
+                    "toggles": toggles,
+                    "is_clock": is_clock,
+                    "clock": clock_details,
+                    "stuck_xz": stuck_xz,
+                    "glitches": glitch_count,
+                    "warnings": sig_warnings,
+                    "notes": notes,
+                    "status": status,
+                    **({"toggle_coverage": coverage} if coverage else {}),
+                    **({"timing": events} if events or timing else {}),
+                }
+            )
 
     report = {
         "metadata": {
@@ -166,7 +167,10 @@ def build_report(
             **window,
             "clock_signal": clock["name"] if clock else None,
             "glitch_limit": glitch_limit,
-            "signal_count": len(signals),
+            "signal_count": sum(
+                len(sig.get("aliases", [sig["name"]]))
+                for sig in signals.values()
+            ),
             "total_changes": total_changes,
             "warning_count": warnings,
         },
