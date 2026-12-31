@@ -62,22 +62,30 @@ def rule_specs(args):
 
 
 def resolve(signals, name, scalar=False):
-    matches = [sig for sig in signals if sig["name"] == name]
+    signals = list(signals)
+    matches = [
+        sig for sig in signals
+        if name in sig.get("aliases", [sig["name"]])
+    ]
+
     if not matches:
         # Some writers append the declared range to the reference token.
         for sig in signals:
-            base = re.sub(r"\[[+-]?\d+:[+-]?\d+\]$", "", sig["name"])
-            if name in (base, base.rsplit(".", 1)[-1]):
-                matches.append(sig)
+            for alias in sig.get("aliases", [sig["name"]]):
+                base = re.sub(r"\[[+-]?\d+:[+-]?\d+\]$", "", alias)
+                if name in (base, base.rsplit(".", 1)[-1]):
+                    matches.append(sig)
+                    break
+
     if not matches:
         raise ValueError(f"unknown signal {name!r}")
     if len(matches) > 1:
         raise ValueError(f"ambiguous signal {name!r}, use its hierarchical name")
+
     sig = matches[0]
     if sig.get("real") or (scalar and sig["width"] != 1):
         raise ValueError(f"{name!r} must be a {'one-bit ' if scalar else ''}digital signal")
     return sig
-
 
 def level(sig):
     return sig["stats"]["previous_value"] or "x" * sig["width"]

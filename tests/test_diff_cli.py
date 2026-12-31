@@ -147,3 +147,42 @@ def test_cli_fail_on_diff_requires_compare(tmp_path):
 
     assert result.returncode != 0
     assert "--fail-on-diff requires --compare" in result.stderr
+
+
+def write_aliased_bus_vcd(path, data_values):
+    content = f"""$timescale 1ns $end
+$scope module tb $end
+$var wire 1 ! clk $end
+$var reg 4 # data_bus [7:0] $end
+$var reg 4 # data_alias [7:0] $end
+$upscope $end
+$enddefinitions $end
+#0
+$dumpvars
+0!
+b{data_values[0]} #
+$end
+#5
+1!
+#10
+0!
+#15
+b{data_values[1]} #
+"""
+    path.write_text(content, encoding="utf-8")
+    return str(path)
+
+
+def test_cli_detects_differences_in_aliased_buses(tmp_path):
+    baseline = write_aliased_bus_vcd(
+        tmp_path / "baseline_alias.vcd", ["0000", "0001"]
+    )
+    target = write_aliased_bus_vcd(
+        tmp_path / "target_alias.vcd", ["0000", "0011"]
+    )
+
+    result = run("--compare", baseline, "--load", target)
+
+    assert result.returncode == 0, result.stderr
+    assert "Mismatch count:" in result.stdout
+    assert "RESULT: DIFFERENCES FOUND" in result.stdout

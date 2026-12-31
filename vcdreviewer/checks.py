@@ -2,17 +2,26 @@
 
 
 def find_clock(signals, wanted):
-    """Find the clock: the signal called `wanted`, or one named clk/clock."""
+    """Find the clock using its primary name or any alias."""
     for sig in signals.values():
         if sig["width"] != 1 or sig.get("real"):
             continue
-        short_name = sig["name"].split(".")[-1].lower()
-        if wanted and wanted.lower() in (short_name, sig["name"].lower()):
-            return sig
-        if not wanted and short_name in ("clk", "clock"):
-            return sig
-    return None
 
+        names = sig.get("aliases", [sig["name"]])
+        short_names = [
+            name.split(".")[-1].lower()
+            for name in names
+        ]
+        full_names = [name.lower() for name in names]
+
+        if wanted and wanted.lower() in (short_names + full_names):
+            return sig
+        if not wanted and any(
+            name in ("clk", "clock") for name in short_names
+        ):
+            return sig
+
+    return None
 
 def count_toggles(changes):
     """How many times did the value change?"""

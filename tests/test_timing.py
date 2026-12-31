@@ -199,3 +199,35 @@ def test_real_signal_cannot_serve_as_clock(tmp_path):
     path.write_text(path.read_text().replace("wire 1 d", "real 1 d"))
     result = run(path, "--clock", "data", "--setup", "0")
     assert result.returncode == 2 and "one-bit clock" in result.stderr
+
+
+def test_clock_option_resolves_second_signal_alias(tmp_path):
+    path = tmp_path / "aliased_clock.vcd"
+    path.write_text("""$timescale 1ns $end
+$scope module tb $end
+$var wire 1 c clk $end
+$var wire 1 c clock_alias $end
+$var wire 1 d data $end
+$upscope $end
+$enddefinitions $end
+#0 0c 0d
+#5 1c
+#10 0c
+#15 1c 1d
+#20 0c
+""")
+
+    result = run(path, "--clock", "tb.clock_alias", "--setup", "1", "-f", "json")
+
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    clock_rows = [
+        row for row in report["signals"]
+        if row.get("is_clock")
+    ]
+    assert clock_rows
+    assert any(
+        "clock_alias" in row.get("aliases", [])
+        or row.get("name") == "tb.clock_alias"
+        for row in clock_rows
+    )

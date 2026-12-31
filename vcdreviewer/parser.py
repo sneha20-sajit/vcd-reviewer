@@ -299,7 +299,7 @@ class _Parser:
         if display_name not in names:
             names.append(display_name)
         if self.on_signal_decl:
-            self.on_signal_decl(name, width, kind in REAL_TYPES)
+            self.on_signal_decl(display_name, width, kind in REAL_TYPES)
         if code in self.signals:
             self.signals[code]["aliases"] = list(names)
             return

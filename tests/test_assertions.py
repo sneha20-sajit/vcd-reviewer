@@ -254,3 +254,24 @@ def test_no_false_pass_on_unknown_and_no_export_on_partial_input(tmp_path):
     result = run(path, "--assert", "req", "--fail-on-violation", "--tolerant", "-f", "json")
     assert result.returncode == 2 and not result.stdout
     assert "export suppressed" in result.stderr
+
+
+def test_assertion_resolves_second_signal_alias(tmp_path):
+    path = tmp_path / "aliased_assertion.vcd"
+    path.write_text("""$timescale 1ns $end
+$scope module tb $end
+$var wire 1 c clk $end
+$var wire 1 r req $end
+$var wire 1 r request_alias $end
+$upscope $end
+$enddefinitions $end
+#0 0c 0r
+#1 1c 1r
+#2 0c
+""")
+
+    row, = results(path, "--assert", "request_alias === request_alias")
+
+    assert row["triggers"] == 3
+    assert row["passed"] == 3
+    assert row["failed"] == 0
